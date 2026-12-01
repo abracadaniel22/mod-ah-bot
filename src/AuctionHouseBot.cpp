@@ -26,10 +26,12 @@
 #include "Player.h"
 #include "WorldSession.h"
 #include "DatabaseEnv.h"
+#include "QueryResult.h"
 #include "ItemTemplate.h"
 #include "SharedDefines.h"
 #include "SpellMgr.h"
 #include <cmath>
+#include <algorithm>
 
 #include <set>
 #include <unordered_map>
@@ -175,6 +177,7 @@ AuctionHouseBot::AuctionHouseBot() :
     PriceMinimumCenterBaseKey(1),
     PriceMinimumCenterBaseMisc(1),
     PriceMinimumCenterBaseGlyph(1),
+    UseDatabasePrices(false),
     ListedItemIDRestrictedEnabled(false),
     ListedItemIDMin(0),
     ListedItemIDMax(200000),
@@ -282,6 +285,71 @@ uint32 AuctionHouseBot::GetStackSizeForItem(ItemTemplate const* itemProto) const
     }
     else
         return 1;
+}
+
+uint64 AuctionHouseBot::getItemValueFromDb(ItemTemplate const* itemProto)
+{
+    uint64 minBidPrice = 0;
+    if (UseDatabasePrices)
+    {
+        QueryResult result = WorldDatabase.Query("SELECT min_bid_price FROM mod_ahbot WHERE item_id = {}", itemProto->ItemId);
+        if (result)
+        {
+            minBidPrice = result->Fetch()->Get<uint64>();
+        }
+    }
+    return minBidPrice;
+}
+
+void AuctionHouseBot::calculateItemValueForSeller(ItemTemplate const* itemProto, uint64& outBidPrice, uint64& outBuyoutPrice)
+{
+    uint64 minBidPrice = getItemValueFromDb(itemProto);
+    if (minBidPrice > 0)
+    {
+        // DB price found - use as fixed bid
+        constexpr uint64 MAX_MONEY_CAP = 2147483647;
+        if (minBidPrice > MAX_MONEY_CAP)
+        {
+            if (debug_Out)
+                LOG_ERROR("module", "AHSeller: Item {} [{}]: price saved in db ({}) exceeds gold cap ({}), using gold cap",
+                          itemProto->ItemId, itemProto->Name1, minBidPrice, MAX_MONEY_CAP);
+            minBidPrice = MAX_MONEY_CAP;
+        }
+        outBidPrice = minBidPrice;
+
+        // buyout may go up to 10% over bid
+        float sellVarianceBuyoutPriceTopPercent = 1.10;
+        uint64 maxBuyout = static_cast<uint64>(sellVarianceBuyoutPriceTopPercent * minBidPrice);
+        if (maxBuyout > MAX_MONEY_CAP)
+        {
+            maxBuyout = MAX_MONEY_CAP;
+        }
+        outBuyoutPrice = urand(minBidPrice, maxBuyout);
+    }
+    else
+    {
+        // No DB price - fall back to upstream pricing logic
+        CalculateItemValue(itemProto, outBidPrice, outBuyoutPrice);
+    }
+}
+
+/**
+ * Returns the minimum guaranteed price the buyer would pay for an item.
+ * Only returns a non-zero value if UseDatabasePrices is enabled and the item
+ * has a price in the mod_ahbot table. Otherwise returns 0.
+ */
+void AuctionHouseBot::calculateMinimumItemValueForBuyer(ItemTemplate const* itemProto, uint64& outBuyoutPrice)
+{
+    uint64 minBidPrice = getItemValueFromDb(itemProto);
+    if (minBidPrice > 0)
+    {
+        constexpr uint64 MAX_MONEY_CAP = 2147483647;
+        outBuyoutPrice = std::min<uint64>(minBidPrice, MAX_MONEY_CAP);
+    }
+    else
+    {
+        outBuyoutPrice = 0;
+    }
 }
 
 void AuctionHouseBot::CalculateItemValue(ItemTemplate const* itemProto, uint64& outBidPrice, uint64& outBuyoutPrice)
@@ -979,6 +1047,17 @@ void AuctionHouseBot::PopulateItemCandidatesAndProportions()
                 uint32 qualityID = itemCandidateInQualityGroup.first;
                 size_t elementCount = itemCandidateInQualityGroup.second.size();
                 LOG_INFO("module", "Item count in class {} quality {} is {}", classID, qualityID, elementCount);
+
+                if (elementCount <= 10)
+                {
+                    for (auto itemId : itemCandidateInQualityGroup.second)
+                    {
+                        if (const ItemTemplate* itemTemplate = sObjectMgr->GetItemTemplate(itemId))
+                        {
+                            LOG_INFO("module", "    -> Item {} [{}]", itemTemplate->ItemId, itemTemplate->Name1);
+                        }
+                    }
+                }
             }
     }
 
@@ -1164,7 +1243,7 @@ void AuctionHouseBot::AddNewAuctions(std::vector<Player*> AHBPlayers, FactionSpe
             // Determine price
             uint64 buyoutPrice = 0;
             uint64 bidPrice = 0;
-            CalculateItemValue(prototype, bidPrice, buyoutPrice);
+            calculateItemValueForSeller(prototype, bidPrice, buyoutPrice);
 
             // Define a duration
             uint32 etime = urand(ListingExpireTimeInSecondsMin, ListingExpireTimeInSecondsMax);
@@ -1723,8 +1802,13 @@ void AuctionHouseBot::AddNewAuctionBuyerBotBid(std::vector<Player*> AHBPlayers, 
 
         // Calculate a potential price for the item
         uint64 willingToSpendPerItemPrice = 0;
-        uint64 discardBidPrice = 0;
-        CalculateItemValue(prototype, discardBidPrice, willingToSpendPerItemPrice);
+        if (UseDatabasePrices)
+            willingToSpendPerItemPrice = getItemValueFromDb(prototype);
+        if (willingToSpendPerItemPrice == 0)
+        {
+            uint64 discardBidPrice = 0;
+            CalculateItemValue(prototype, discardBidPrice, willingToSpendPerItemPrice);
+        }
         willingToSpendPerItemPrice = (uint64)((float)willingToSpendPerItemPrice * BuyingBotAcceptablePriceModifier);
         uint64 willingToPayForStackPrice = willingToSpendPerItemPrice * pItem->GetCount();
 
@@ -2192,6 +2276,10 @@ void AuctionHouseBot::InitializeConfiguration()
     PriceMinimumCenterBaseMisc = sConfigMgr->GetOption<uint32>("AuctionHouseBot.PriceMinimumCenterBase.Misc", 1000);
     PriceMinimumCenterBaseGlyph = sConfigMgr->GetOption<uint32>("AuctionHouseBot.PriceMinimumCenterBase.Glyph", 1000);
     AddItemValuePairsToItemIDMap(PriceMinimumCenterBaseOverridesByItemID, sConfigMgr->GetOption<std::string>("AuctionHouseBot.PriceMinimumCenterBase.OverrideItems", ""));
+
+    UseDatabasePrices = sConfigMgr->GetOption<bool>("AuctionHouseBot.DatabasePrices.Enabled", false);
+    if (UseDatabasePrices && debug_Out)
+        LOG_INFO("module", "AuctionHouseBot: Using database prices for buyer and seller");
 
     // Item level Restrictions
     ListedItemLevelRestrictedEnabled = sConfigMgr->GetOption<bool>("AuctionHouseBot.ListedItemLevelRestrict.Enabled", false);

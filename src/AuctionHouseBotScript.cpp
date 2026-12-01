@@ -183,7 +183,8 @@ public:
             {"update", HandleAHBotUpdateCommand, SEC_GAMEMASTER, Acore::ChatCommands::Console::Yes},
             {"reload", HandleAHBotReloadCommand, SEC_GAMEMASTER, Acore::ChatCommands::Console::Yes},
             {"empty",  HandleAHBotEmptyCommand,  SEC_GAMEMASTER, Acore::ChatCommands::Console::Yes},
-            {"help",  HandleAHBotHelpCommand,  SEC_GAMEMASTER, Acore::ChatCommands::Console::Yes}
+            {"help",  HandleAHBotHelpCommand,  SEC_GAMEMASTER, Acore::ChatCommands::Console::Yes},
+            {"buyeritemvalue", HandleBuyerItemValueCommand, SEC_PLAYER, Acore::ChatCommands::Console::No}
         };
 
         static Acore::ChatCommands::ChatCommandTable commandTable = {
@@ -241,6 +242,15 @@ public:
         handler->PSendSysMessage("  .ahbot reload - Reloads configuration");
         handler->PSendSysMessage("  .ahbot empty  - Removes all AuctionHouseBot auctions");
         handler->PSendSysMessage("  .ahbot update - Runs an update cycle");
+        handler->PSendSysMessage("  .ahbot buyeritemvalue <itemlink> - Shows the minimum price the buyer bot would pay for an item");
+        return true;
+    }
+
+    static bool HandleBuyerItemValueCommand(ChatHandler* handler, ItemTemplate const* itemTemplate)
+    {
+        uint64 willingToSpendPerItemPrice = 0;
+        auctionbot->calculateMinimumItemValueForBuyer(itemTemplate, willingToSpendPerItemPrice);
+        handler->PSendSysMessage("AHBOT_BUYERITEMVALUE:{}:{}", itemTemplate->ItemId, willingToSpendPerItemPrice);
         return true;
     }
 };

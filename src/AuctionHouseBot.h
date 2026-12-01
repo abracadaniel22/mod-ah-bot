@@ -121,6 +121,7 @@ class AuctionHouseBot
 public:
     std::vector<AuctionHouseBotCharacter> AHCharacters;
     uint32 CurrentBotCharGUID;
+    void calculateMinimumItemValueForBuyer(ItemTemplate const* itemProto, uint64& outBuyoutPrice);
 
 private:
     bool debug_Out;
@@ -305,6 +306,7 @@ private:
     uint32 PriceMinimumCenterBaseMisc;
     uint32 PriceMinimumCenterBaseGlyph;
     std::unordered_map<uint32, uint64> PriceMinimumCenterBaseOverridesByItemID;
+    bool UseDatabasePrices;
     bool ListedItemIDRestrictedEnabled;
     uint32 ListedItemIDMin;
     uint32 ListedItemIDMax;
@@ -360,6 +362,9 @@ public:
     const char* GetCategoryName(ItemClass category);
     uint32 GetStackSizeForItem(ItemTemplate const* itemProto) const;
     void CalculateItemValue(ItemTemplate const* itemProto, uint64& outBidPrice, uint64& outBuyoutPrice);
+    uint64 getItemValueFromDb(ItemTemplate const* itemProto);
+    void calculateItemValueForSeller(ItemTemplate const* itemProto, uint64& outBidPrice, uint64& outBuyoutPrice);
+    //void calculateMinimumItemValueForBuyer(ItemTemplate const* itemProto, uint64& outBuyoutPrice);
     void PopulateItemDropChances();
     void PopulateItemDropChancesForCategoryAndQuality(ItemClass category, std::string qualities);
     void InitializeAdvancedListingRuleUseDropRatesTiers();

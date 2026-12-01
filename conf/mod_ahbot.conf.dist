@@ -526,6 +526,17 @@ AuctionHouseBot.PriceMinimumCenterBase.Glyph = 1000
 AuctionHouseBot.PriceMinimumCenterBase.OverrideItems = 
 
 ###############################################################################
+#    AuctionHouseBot.DatabasePrices.Enabled
+#        Controls whether the buyer and seller bots will check for item values in the mod_ahbot table.
+#        When true, the bots will check for item value in the mod_ahbot table and nothing else. If the item is
+#            found in the table, the DB price is used as the fixed bid price.
+#        When false, the bots will not check for item value in the mod_ahbot table and will rely
+#            on the standard algorithm to calculate prices.
+#    Default: false
+###############################################################################
+AuctionHouseBot.DatabasePrices.Enabled = false
+
+###############################################################################
 #    AuctionHouseBot.AdvancedPricing.<Category>.<Subclass>.Enabled
 #        Enable/Disable the use of advanced (logarithmic) pricing formulas 
 #        for specific subclasses. This behavior attempts to make pricing more 
